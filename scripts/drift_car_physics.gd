@@ -106,8 +106,10 @@ var wheel_pivots: Array[Node3D] = []
 var wheel_spinners: Array[Node3D] = []
 var caliper_mats: Array[StandardMaterial3D] = []
 var body_paint_mat: StandardMaterial3D
+var taillight_optical_mat: StandardMaterial3D
 var brake_light_mat: StandardMaterial3D
 var reverse_light_mat: StandardMaterial3D
+var contact_shadow_mesh: MeshInstance3D
 var headlights: Array[SpotLight3D] = []
 var smoke_emitters: Array[GPUParticles3D] = []
 var exhaust_flame_mesh: MeshInstance3D
@@ -123,11 +125,11 @@ var _prev_skid_valid: Array[bool] = [false, false]
 
 # Car Paint Presets
 const PAINT_PRESETS: Array[Dictionary] = [
-	{"name": "CRIMSON RED", "color": Color(0.82, 0.055, 0.085), "metallic": 0.25},
-	{"name": "BAYSIDE BLUE", "color": Color(0.05, 0.26, 0.78), "metallic": 0.42},
-	{"name": "CHAMP WHITE", "color": Color(0.93, 0.92, 0.88), "metallic": 0.12},
-	{"name": "MIDNIGHT PURPLE", "color": Color(0.24, 0.07, 0.36), "metallic": 0.55},
-	{"name": "SUNBURST YELLOW", "color": Color(0.95, 0.68, 0.06), "metallic": 0.20},
+	{"name": "CRIMSON RED", "color": Color(0.78, 0.038, 0.058), "metallic": 0.30},
+	{"name": "BAYSIDE BLUE", "color": Color(0.04, 0.24, 0.78), "metallic": 0.48},
+	{"name": "CHAMP WHITE", "color": Color(0.92, 0.91, 0.87), "metallic": 0.14},
+	{"name": "MIDNIGHT PURPLE", "color": Color(0.22, 0.06, 0.36), "metallic": 0.58},
+	{"name": "SUNBURST YELLOW", "color": Color(0.94, 0.65, 0.05), "metallic": 0.22},
 ]
 var current_paint_idx: int = 0
 
@@ -184,51 +186,64 @@ func _build_visual_car() -> void:
 	body_root.name = "JDM_Coupe_Visual"
 	add_child(body_root)
 
-	# Upgrade key car materials to rich Godot PBR Clearcoat & dynamic emissive lights!
+	# Showroom Forza Clearcoat Metallic Automotive Paint (swappable live from Garage Menu!)
 	body_paint_mat = StandardMaterial3D.new()
 	body_paint_mat.albedo_color = PAINT_PRESETS[0]["color"]
 	body_paint_mat.metallic = PAINT_PRESETS[0]["metallic"]
-	body_paint_mat.roughness = 0.13
+	body_paint_mat.roughness = 0.09
 	body_paint_mat.clearcoat_enabled = true
 	body_paint_mat.clearcoat = 1.0
-	body_paint_mat.clearcoat_roughness = 0.05
+	body_paint_mat.clearcoat_roughness = 0.025
+
+	# Authentic 90s JDM Fluted Optical Taillight Cluster (with Fresnel normal & incandescent glow map!)
+	taillight_optical_mat = StandardMaterial3D.new()
+	taillight_optical_mat.albedo_texture = load("res://assets/textures/taillight_lens_albedo.png")
+	taillight_optical_mat.normal_enabled = true
+	taillight_optical_mat.normal_texture = load("res://assets/textures/taillight_lens_normal.png")
+	taillight_optical_mat.normal_scale = 1.4
+	taillight_optical_mat.metallic = 0.14
+	taillight_optical_mat.roughness = 0.07
+	taillight_optical_mat.clearcoat_enabled = true
+	taillight_optical_mat.clearcoat = 1.0
+	taillight_optical_mat.clearcoat_roughness = 0.03
+	taillight_optical_mat.emission_enabled = true
+	taillight_optical_mat.emission_texture = load("res://assets/textures/taillight_lens_emission.png")
+	taillight_optical_mat.emission_energy_multiplier = 1.85
 
 	brake_light_mat = StandardMaterial3D.new()
-	brake_light_mat.albedo_color = Color(0.95, 0.08, 0.04)
-	brake_light_mat.roughness = 0.10
+	brake_light_mat.albedo_color = Color(0.95, 0.07, 0.04)
+	brake_light_mat.roughness = 0.08
 	brake_light_mat.emission_enabled = true
 	brake_light_mat.emission = Color(1.0, 0.10, 0.03)
-	brake_light_mat.emission_energy_multiplier = 0.75
+	brake_light_mat.emission_energy_multiplier = 0.85
 
-	reverse_light_mat = StandardMaterial3D.new()
-	reverse_light_mat.albedo_color = Color(0.92, 0.94, 0.96)
-	reverse_light_mat.roughness = 0.12
-	reverse_light_mat.emission_enabled = true
-	reverse_light_mat.emission = Color(1.0, 0.98, 0.92)
-	reverse_light_mat.emission_energy_multiplier = 0.15
+	var glass_mat := StandardMaterial3D.new()
+	glass_mat.albedo_color = Color(0.03, 0.05, 0.08, 0.68)
+	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass_mat.metallic = 0.25
+	glass_mat.roughness = 0.025
+	glass_mat.clearcoat_enabled = true
+	glass_mat.clearcoat = 1.0
+	glass_mat.clearcoat_roughness = 0.02
+	glass_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 
-	var tail_mat := StandardMaterial3D.new()
-	tail_mat.albedo_color = Color(0.88, 0.06, 0.04)
-	tail_mat.roughness = 0.12
-	tail_mat.emission_enabled = true
-	tail_mat.emission = Color(1.0, 0.14, 0.04)
-	tail_mat.emission_energy_multiplier = 1.45
+	_assign_car_materials(body_root, glass_mat)
 
-	var amber_mat := StandardMaterial3D.new()
-	amber_mat.albedo_color = Color(0.98, 0.48, 0.05)
-	amber_mat.roughness = 0.14
-	amber_mat.emission_enabled = true
-	amber_mat.emission = Color(1.0, 0.44, 0.04)
-	amber_mat.emission_energy_multiplier = 1.15
-
-	var head_mat := StandardMaterial3D.new()
-	head_mat.albedo_color = Color(1.0, 0.98, 0.94)
-	head_mat.roughness = 0.08
-	head_mat.emission_enabled = true
-	head_mat.emission = Color(0.92, 0.96, 1.0)
-	head_mat.emission_energy_multiplier = 2.6
-
-	_assign_car_materials(body_root, tail_mat, amber_mat, head_mat)
+	# Ultra-Realistic Grounded Underbody Contact AO Shadow Plane (gives heavy photorealistic road contact like 028.jpg!)
+	var ao_plane := PlaneMesh.new()
+	ao_plane.size = Vector2(2.65, 5.15)
+	contact_shadow_mesh = MeshInstance3D.new()
+	contact_shadow_mesh.name = "UnderbodyContactShadow"
+	contact_shadow_mesh.mesh = ao_plane
+	contact_shadow_mesh.position = Vector3(0.0, 0.032, 0.0)
+	contact_shadow_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var ao_mat := StandardMaterial3D.new()
+	ao_mat.albedo_texture = load("res://assets/textures/car_contact_shadow.png")
+	ao_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ao_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ao_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	contact_shadow_mesh.material_override = ao_mat
+	add_child(contact_shadow_mesh)
 
 	# Build 4 independent animated wheel + brake caliper assemblies
 	var wheel_scene: PackedScene = load("res://assets/models/wheel_te37.glb")
@@ -250,13 +265,11 @@ func _build_visual_car() -> void:
 		var cal_inst := caliper_scene.instantiate()
 		var is_left := (i == 0 or i == 2)
 		if is_left:
-			# Mirror wheel & caliper cleanly for left side (outer bronze rim lip faces -X!)
 			w_inst.rotation.y = PI
 			cal_inst.rotation.y = PI
 		spinner.add_child(w_inst)
 		pivot.add_child(cal_inst)
 
-		# Give caliper dynamic glowable material for brake heat!
 		var cmat := StandardMaterial3D.new()
 		cmat.albedo_color = Color(0.90, 0.08, 0.07)
 		cmat.metallic = 0.35
@@ -268,23 +281,19 @@ func _build_visual_car() -> void:
 		caliper_mats.append(cmat)
 
 
-func _assign_car_materials(node: Node, tail_mat: Material, amber_mat: Material, head_mat: Material) -> void:
+func _assign_car_materials(node: Node, glass_mat: Material) -> void:
 	if node is MeshInstance3D:
 		var nm := node.name
-		if nm == "BodyShell" or nm == "RearWing":
+		if nm == "BodyShell" or nm == "BodyRoof" or nm.begins_with("RearWing") or nm.begins_with("APillar") or nm.begins_with("CPillar") or nm.begins_with("MirrorCap"):
 			node.material_override = body_paint_mat
-		elif nm == "BrakeLights":
+		elif nm.begins_with("TaillightCluster"):
+			node.material_override = taillight_optical_mat
+		elif nm == "BrakeLightThird":
 			node.material_override = brake_light_mat
-		elif nm == "ReverseLights":
-			node.material_override = reverse_light_mat
-		elif nm == "Taillights":
-			node.material_override = tail_mat
-		elif nm == "AmberSignals":
-			node.material_override = amber_mat
-		elif nm == "Headlights":
-			node.material_override = head_mat
+		elif nm == "GreenhouseGlass":
+			node.material_override = glass_mat
 	for c in node.get_children():
-		_assign_car_materials(c, tail_mat, amber_mat, head_mat)
+		_assign_car_materials(c, glass_mat)
 
 
 func _override_all_mesh_mats(node: Node, mat: Material) -> void:
@@ -873,13 +882,17 @@ func _update_visuals_and_vfx(delta: float, brake: float) -> void:
 		if i < caliper_mats.size():
 			caliper_mats[i].emission_energy_multiplier = pow(_brake_heat, 1.6) * 2.4
 
-	# 2. Dynamic Brake Lights & Reverse Lights
+	# 2. Dynamic Optical Taillight & 3rd Brake Light Glow + Grounded Contact Shadow tracking
+	var braking_now := (brake > 0.08) or input_handbrake
+	if taillight_optical_mat:
+		var target_tail := 4.8 if braking_now else 1.85
+		taillight_optical_mat.emission_energy_multiplier = lerpf(taillight_optical_mat.emission_energy_multiplier, target_tail, delta * 18.0)
 	if brake_light_mat:
-		var braking_now := (brake > 0.08) or input_handbrake
-		var target_em := 5.5 if braking_now else 0.72
+		var target_em := 5.8 if braking_now else 0.72
 		brake_light_mat.emission_energy_multiplier = lerpf(brake_light_mat.emission_energy_multiplier, target_em, delta * 18.0)
-	if reverse_light_mat:
-		reverse_light_mat.emission_energy_multiplier = 3.2 if current_gear == 0 else 0.12
+	if is_instance_valid(contact_shadow_mesh):
+		var avg_comp := 0.25 * (wheel_comp[0] + wheel_comp[1] + wheel_comp[2] + wheel_comp[3])
+		contact_shadow_mesh.position.y = 0.032 + (avg_comp - 0.10) * 0.65
 
 	# 3. Exhaust Backfire Flame Flash
 	if _flame_timer > 0.0:

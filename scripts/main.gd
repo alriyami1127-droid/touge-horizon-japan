@@ -174,7 +174,7 @@ func _process(_delta: float) -> void:
 	# Automated visual screenshot capture mode (only active when --capture-preview= is passed)
 	if not _capture_path.is_empty():
 		_capture_frames += 1
-		if _capture_frames == 12:
+		if _capture_frames == 4:
 			var img := get_viewport().get_texture().get_image()
 			if img != null:
 				img.save_png(_capture_path)

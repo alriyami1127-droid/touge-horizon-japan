@@ -1,19 +1,23 @@
 shader_type sky;
 
-uniform vec3 sky_zenith_color : source_color = vec3(0.16, 0.42, 0.80);
-uniform vec3 sky_horizon_color : source_color = vec3(0.68, 0.82, 0.94);
-uniform vec3 ground_horizon_color : source_color = vec3(0.45, 0.56, 0.68);
-uniform vec3 ground_bottom_color : source_color = vec3(0.18, 0.24, 0.30);
-uniform vec3 sun_tint : source_color = vec3(1.0, 0.95, 0.84);
+// Photorealistic Hakone-Fuji Sky Shader for Godot 4.8 (AgX HDR)
+// Combines Rayleigh/Mie atmospheric gradient, high wispy cirrus clouds,
+// and sculpted sunlit cumulus cloud banks matching Forza Horizon 6 Japan!
+
+uniform vec3 sky_zenith_color : source_color = vec3(0.09, 0.30, 0.72);
+uniform vec3 sky_horizon_color : source_color = vec3(0.66, 0.80, 0.94);
+uniform vec3 ground_horizon_color : source_color = vec3(0.44, 0.54, 0.66);
+uniform vec3 ground_bottom_color : source_color = vec3(0.16, 0.21, 0.26);
+uniform vec3 sun_tint : source_color = vec3(1.0, 0.95, 0.86);
 uniform vec3 cloud_lit_color : source_color = vec3(1.0, 0.99, 0.97);
-uniform vec3 cloud_shadow_color : source_color = vec3(0.58, 0.68, 0.82);
-uniform float cloud_coverage : hint_range(0.0, 1.0) = 0.48;
-uniform float cloud_speed : hint_range(0.0, 0.1) = 0.008;
+uniform vec3 cloud_shadow_color : source_color = vec3(0.48, 0.58, 0.74);
+uniform float cloud_coverage : hint_range(0.0, 1.0) = 0.58;
+uniform float cloud_speed : hint_range(0.0, 0.05) = 0.004;
 uniform float night_stars : hint_range(0.0, 1.0) = 0.0;
 
 float hash21(vec2 p) {
-	p = fract(p * vec2(123.34, 456.21));
-	p += dot(p, p + 45.32);
+	p = fract(p * vec2(127.1, 311.7));
+	p += dot(p, p + 34.5);
 	return fract(p.x * p.y);
 }
 
@@ -21,21 +25,21 @@ float vnoise(vec2 p) {
 	vec2 i = floor(p);
 	vec2 f = fract(p);
 	f = f * f * (3.0 - 2.0 * f);
-	float a = hash21(i);
-	float b = hash21(i + vec2(1.0, 0.0));
-	float c = hash21(i + vec2(0.0, 1.0));
-	float d = hash21(i + vec2(1.0, 1.0));
-	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+	return mix(
+		mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+		mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+		f.y
+	);
 }
 
 float fbm(vec2 p) {
 	float v = 0.0;
 	float a = 0.52;
-	mat2 rot = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
-	for (int i = 0; i < 5; i++) {
+	mat2 rot = mat2(vec2(0.80, 0.60), vec2(-0.60, 0.80));
+	for (int i = 0; i < 6; i++) {
 		v += a * vnoise(p);
-		p = rot * p * 2.06 + vec2(13.7, 7.3);
-		a *= 0.5;
+		p = rot * p * 2.08 + vec2(11.3, 6.7);
+		a *= 0.49;
 	}
 	return v;
 }
@@ -44,53 +48,55 @@ void sky() {
 	vec3 dir = normalize(EYEDIR);
 	float elev = dir.y;
 
-	// Atmospheric Rayleigh sky dome gradient
-	float horizon_curve = pow(clamp(1.0 - max(elev, 0.0), 0.0, 1.0), 2.35);
-	vec3 col = mix(sky_zenith_color, sky_horizon_color, horizon_curve);
+	// Natural Rayleigh sky dome gradient with warm horizon atmospheric scatter
+	float h_curve = pow(clamp(1.0 - max(elev, 0.0), 0.0, 1.0), 2.15);
+	vec3 col = mix(sky_zenith_color, sky_horizon_color, h_curve);
 
-	// Below horizon blends smoothly into mountain valley bounce color
 	if (elev < 0.0) {
-		float g_t = clamp(-elev * 3.5, 0.0, 1.0);
-		col = mix(ground_horizon_color, ground_bottom_color, pow(g_t, 0.75));
+		float gt = clamp(-elev * 3.8, 0.0, 1.0);
+		col = mix(ground_horizon_color, ground_bottom_color, pow(gt, 0.72));
 	}
 
-	// Sun disc & warm Mie scattering halo
+	// Solar disc & realistic warm Mie aureole
 	vec3 sun_dir = normalize(LIGHT0_DIRECTION);
-	float sun_dot = max(dot(dir, sun_dir), 0.0);
-	float mie_wide = pow(sun_dot, 6.0) * 0.32;
-	float mie_tight = pow(sun_dot, 64.0) * 0.55;
-	float sun_disc = smoothstep(0.9991, 0.99965, sun_dot) * 4.5;
-	col += sun_tint * (mie_wide + mie_tight + sun_disc) * LIGHT0_ENERGY * 0.42;
+	float sdot = max(dot(dir, sun_dir), 0.0);
+	float mie = pow(sdot, 5.0) * 0.24 + pow(sdot, 48.0) * 0.50;
+	float disc = smoothstep(0.9992, 0.9997, sdot) * 6.5;
+	col += sun_tint * (mie + disc) * LIGHT0_ENERGY * 0.36;
 
-	// Layered Hakone cumulus clouds (projected onto curved atmospheric dome)
-	if (elev > 0.015) {
-		vec2 cloud_uv = dir.xz / (elev + 0.20) * 0.52 + vec2(TIME * cloud_speed, TIME * cloud_speed * 0.45);
-		float n1 = fbm(cloud_uv);
-		float n2 = fbm(cloud_uv * 2.45 + vec2(4.2, -2.7));
-		float density = n1 * 0.68 + n2 * 0.32;
-		float thresh = mix(0.72, 0.43, cloud_coverage);
-		float cloud_mask = smoothstep(thresh, thresh + 0.16, density);
+	if (elev > 0.01) {
+		float hor_fade = smoothstep(0.01, 0.14, elev);
 
-		// Soft horizon fade so clouds sit organically behind Mount Fuji
-		float hor_fade = smoothstep(0.015, 0.12, elev);
-		cloud_mask *= hor_fade;
+		// Layer 1: High windswept Japanese wispy cirrus streaks (exact 028.jpg upper sky!)
+		vec2 cirrus_uv = dir.xz / (elev + 0.28) * vec2(0.75, 0.28) + vec2(TIME * cloud_speed * 0.6, 0.0);
+		float cn = fbm(cirrus_uv * 1.4 + vec2(fbm(cirrus_uv * 0.9) * 0.85, 0.0));
+		float cirrus_mask = smoothstep(0.56, 0.78, cn) * hor_fade * 0.48 * (1.0 - night_stars * 0.7);
+		col = mix(col, cloud_lit_color * 0.98, cirrus_mask);
 
-		// Directional self-shadowing toward sun for sculpted 3D puffy cloud look
-		vec2 sun_off = normalize(sun_dir.xz + vec2(0.0001)) * 0.11;
-		float n_sun = fbm(cloud_uv + sun_off);
-		float light_term = clamp(0.48 + (density - n_sun) * 3.0 + pow(sun_dot, 3.0) * 0.55, 0.0, 1.25);
-		vec3 c_col = mix(cloud_shadow_color, cloud_lit_color, clamp(light_term, 0.0, 1.0));
-		c_col += sun_tint * pow(sun_dot, 10.0) * (1.0 - cloud_mask * 0.4) * 0.38;
+		// Layer 2: Sculpted sunlit low-altitude Hakone cumulus clouds
+		vec2 cuv = dir.xz / (elev + 0.17) * 0.44 + vec2(TIME * cloud_speed, TIME * cloud_speed * 0.35);
+		float n_base = fbm(cuv);
+		float n_billow = fbm(cuv * 2.6 + vec2(5.1, -3.4));
+		float dens = n_base * 0.66 + n_billow * 0.34;
+		float th = mix(0.74, 0.44, cloud_coverage);
+		float cmask = smoothstep(th, th + 0.14, dens) * hor_fade;
 
-		col = mix(col, c_col, cloud_mask * 0.93);
+		// Multi-tap directional sun self-shadowing inside clouds
+		vec2 soff = normalize(sun_dir.xz + vec2(0.0001)) * 0.10;
+		float n_lit = fbm(cuv + soff);
+		float shade = clamp(0.46 + (dens - n_lit) * 3.4 + pow(sdot, 3.0) * 0.48, 0.0, 1.3);
+		vec3 ccol = mix(cloud_shadow_color, cloud_lit_color, clamp(shade, 0.0, 1.0));
+		ccol += sun_tint * pow(sdot, 8.0) * (1.0 - cmask * 0.35) * 0.32;
+		// Horizon aerial mist softening distant low clouds
+		ccol = mix(sky_horizon_color, ccol, smoothstep(0.01, 0.22, elev));
+
+		col = mix(col, ccol, cmask * 0.92);
 	}
 
-	// Crisp night stars for Touge Midnight mode
-	if (night_stars > 0.01 && elev > 0.05) {
-		vec2 star_uv = floor((dir.xz / (elev + 0.45)) * 180.0);
-		float st = hash21(star_uv);
-		float star_val = smoothstep(0.9965, 0.9998, st) * smoothstep(0.05, 0.35, elev);
-		col += vec3(0.85, 0.92, 1.0) * star_val * night_stars * 1.4;
+	if (night_stars > 0.01 && elev > 0.06) {
+		vec2 suv = floor((dir.xz / (elev + 0.45)) * 210.0);
+		float st = hash21(suv);
+		col += vec3(0.86, 0.92, 1.0) * smoothstep(0.9965, 0.9998, st) * smoothstep(0.06, 0.32, elev) * night_stars * 1.6;
 	}
 
 	COLOR = col;

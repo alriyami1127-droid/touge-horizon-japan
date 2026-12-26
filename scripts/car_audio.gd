@@ -38,6 +38,12 @@ func attach_to_car(target_car: DriftCarPhysics) -> void:
 	car.guardrail_impact.connect(_on_guardrail_impact)
 
 
+func _exit_tree() -> void:
+	for pl: AudioStreamPlayer in [_eng_low, _eng_high, _turbo_player, _tire_player, _wind_player]:
+		if is_instance_valid(pl):
+			pl.stop()
+
+
 func _make_loop_player(path: String, init_db: float) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
 	var res := load(path)
