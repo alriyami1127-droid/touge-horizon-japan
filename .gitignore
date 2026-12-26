@@ -1,5 +1,7 @@
 # Godot 4 / Xogot ignores
 .godot/
+*.import
+assets/models/*.png
 *.translation
 export_presets.cfg
 .DS_Store
